@@ -15,6 +15,47 @@ os.environ.setdefault(
 )
 
 
+def test_members_filter_by_assigned_sale(tmp_path):
+    from server.models import Customer, Employee, Person
+    from server.services.members_service import list_members
+
+    db = make_session(tmp_path)
+    try:
+        sales = []
+        for i in range(2):
+            person = Person(display_name=f"Sale {i}", status="active")
+            db.add(person)
+            db.flush()
+            sale = Employee(person_id=person.id, employee_code=f"SALE-{i}", job_title="Sale")
+            db.add(sale)
+            db.flush()
+            sales.append(sale)
+        customers = []
+        for i, sale in enumerate([sales[0], sales[1], None, sales[0]]):
+            person = Person(display_name=f"Member {i}", status="active")
+            db.add(person)
+            db.flush()
+            customer = Customer(person_id=person.id, customer_code=f"SALE-CUS-{i}",
+                                sales_employee_id=sale.id if sale else None, status="lead")
+            db.add(customer)
+            customers.append(customer)
+        db.commit()
+        def listing(**kwargs):
+            return list_members(db, q="", member_status="all", page=1, page_size=20, **kwargs)
+        result = listing(sales_employee_id=sales[0].id)
+        assert result["pagination"]["total"] == 2
+        assert {r["id"] for r in result["items"]} == {customers[0].id, customers[3].id}
+        assert listing(sales_employee_id=sales[1].id)["pagination"]["total"] == 1
+        assert listing(sales_employee_id=999999)["pagination"]["total"] == 0
+        assert listing()["pagination"]["total"] == 4
+        page = list_members(db, q="", member_status="all", page=2, page_size=1,
+                            sales_employee_id=sales[0].id)
+        assert page["pagination"]["total"] == 2
+        assert len(page["items"]) == 1
+    finally:
+        db.close()
+
+
 def make_session(tmp_path):
     from server.database import Base
 

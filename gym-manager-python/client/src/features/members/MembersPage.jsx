@@ -245,7 +245,7 @@ export function MembersPage() {
   const view = params.get("view") || "all";
   const sort = params.get("sort") || (status === "expired" ? "expired_days_asc" : "newest");
   const packageId = params.get("packageId") || "";
-  const trainerId = params.get("trainerId") || "";
+  const salesEmployeeId = params.get("salesEmployeeId") || "";
   const page = Number(params.get("page") || 1);
   const pageSize = Number(params.get("pageSize") || readTablePrefs(tablePrefsKey).pageSize || 20);
   const memberId = params.get("member");
@@ -277,14 +277,14 @@ export function MembersPage() {
       overdueDays,
       view,
       packageId,
-      trainerId,
+      salesEmployeeId,
       sort,
       page,
       pageSize,
     ],
     queryFn: () =>
       api(
-        `/api/members?${queryString({ q, status, expiringDays, paymentStatus, overdueDays, view, packageId, trainerId, sort, page, pageSize })}`,
+        `/api/members?${queryString({ q, status, expiringDays, paymentStatus, overdueDays, view, packageId, salesEmployeeId, sort, page, pageSize })}`,
       ),
   });
   const options = useQuery({
@@ -418,7 +418,7 @@ export function MembersPage() {
         paymentStatus: "",
         overdueDays: "",
         packageId: "",
-        trainerId: "",
+        salesEmployeeId: "",
         page: "",
       });
       setSelection([]);
@@ -711,10 +711,10 @@ export function MembersPage() {
       options.data?.plans.find((row) => String(row.id) === packageId)?.name,
       "packageId",
     ],
-    trainerId && [
-      "PT",
-      options.data?.employees.find((row) => String(row.id) === trainerId)?.name,
-      "trainerId",
+    salesEmployeeId && [
+      "Sale",
+      options.data?.salesEmployees.find((row) => String(row.id) === salesEmployeeId)?.name,
+      "salesEmployeeId",
     ],
   ].filter(Boolean);
   const displayColumns = columns.filter(
@@ -823,7 +823,7 @@ export function MembersPage() {
           paymentStatus,
           overdueDays: String(overdueDays),
           packageId,
-          trainerId,
+          salesEmployeeId,
           sort,
           pageSize: String(pageSize),
         },
@@ -877,7 +877,7 @@ export function MembersPage() {
                       paymentStatus: "",
                       overdueDays: "",
                       packageId: "",
-                      trainerId: "",
+                      salesEmployeeId: "",
                       ...saved.filters,
                       page: "",
                     });
@@ -1036,14 +1036,13 @@ export function MembersPage() {
             </Select>
             <Select
               className="input w-40"
-              value={trainerId}
+              value={salesEmployeeId}
               onChange={(e) =>
-                updateParams({ trainerId: e.target.value, page: "" })
+                updateParams({ salesEmployeeId: e.target.value, page: "" })
               }
             >
-              <option value="">Mọi PT</option>
-              {options.data?.employees
-                .filter((row) => row.isPtRole)
+              <option value="">Mọi sale</option>
+              {options.data?.salesEmployees
                 .map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name}
@@ -1172,7 +1171,7 @@ export function MembersPage() {
                   paymentStatus: "",
                   overdueDays: "",
                   packageId: "",
-                  trainerId: "",
+                  salesEmployeeId: "",
                   page: "",
                 })
               }

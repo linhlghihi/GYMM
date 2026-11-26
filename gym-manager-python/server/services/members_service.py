@@ -392,7 +392,7 @@ async def attach_receipts(payment: Payment, uploads: list[UploadFile], actor: Us
     return saved
 
 
-def list_members(db: Session, q: str, member_status: str, page: int, page_size: int, sort: str = "newest", view: str = "all", package_id: int | None = None, trainer_id: int | None = None, expiring_days: int = 14, payment_status: str = "all", overdue_days: int = 7):
+def list_members(db: Session, q: str, member_status: str, page: int, page_size: int, sort: str = "newest", view: str = "all", package_id: int | None = None, trainer_id: int | None = None, expiring_days: int = 14, payment_status: str = "all", overdue_days: int = 7, sales_employee_id: int | None = None):
     today = vietnam_today()
     query = db.query(Customer).options(
         joinedload(Customer.person),
@@ -504,6 +504,8 @@ def list_members(db: Session, q: str, member_status: str, page: int, page_size: 
         query = query.filter(~db.query(PtEnrollment.id).filter(PtEnrollment.customer_id == Customer.id, PtEnrollment.status == "active").exists())
     if package_id:
         query = query.filter(current_status_exists(status_membership.package_id == package_id))
+    if sales_employee_id is not None:
+        query = query.filter(Customer.sales_employee_id == sales_employee_id)
     if trainer_id:
         query = query.filter(db.query(PtEnrollmentCoach.enrollment_id).join(PtEnrollment).filter(PtEnrollment.customer_id == Customer.id, PtEnrollmentCoach.coach_id == trainer_id).exists())
     total = query.count()
