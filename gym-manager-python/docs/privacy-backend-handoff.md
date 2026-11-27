@@ -1,5 +1,19 @@
 # Bàn giao backend privacy AM FITNESS
 
+## Cập nhật VPS — 27/11/2026
+
+Đã triển khai commit `033eb59` tại `https://member.amfitness.vn`, app healthy. Chủ hệ thống yêu cầu rõ bật enforcement ngay, chấp nhận form landing cũ bị 422 trong lúc cập nhật landing. `GYM_PRIVACY_ENFORCE_CONSENT=true` và latch DB đã bật; `GYM_PRIVACY_RETENTION_APPLY=false`, chưa cài timer tự purge. Token landing hiện có được giữ nguyên. Không sửa repo/container landing; prompt phối hợp: `docs/privacy-landing-vps-prompt.md`.
+
+- Backup cuối database, uploads, cấu hình được mã hóa Fernet trước migration; lưu tại `/home/vmadmin/GYMM/backups/privacy-release-033eb59`, bản ngoài VPS tại `D:\TOOL_VID\gym-manager-python\.local\vps-privacy-release-033eb59`. Khóa lưu riêng, không ghi trong báo cáo/Git.
+- DB backup SHA256: `7db4f2b262ccf196b629ac0ef4194486c95e6386fecaaa2fcabda2eed5b9fb04`; uploads: `75a7e98e293c744dd129d1e3231195be2d2e8dffb8d37165af01878016531905`.
+- Đã giải mã/kiểm tra archive ngoài VPS, restore bản backup cuối vào MariaDB tách biệt không có network ngoài, so khớp count/hash đủ 40 bảng cũ. Migration trên clone lặp hai lần không đổi dữ liệu cũ. Sau migration production, count/hash cả 40 bảng cũ tiếp tục khớp trước khi app startup.
+- Image chạy: `sha256:925f1d344c1e604d6451696cc50f8ca095c902ccc510aeb8d26328870b1f2996`. Database, landing và bốn container Kingston giữ nguyên ID/start time. Clone restore đã dừng/xóa; không restore đè production.
+- Smoke HTTP production đạt: không token 401; thiếu consent/sai version 422; hai nguồn form hợp lệ 201; retry cùng UUID 200/cùng receipt; đổi marketing cùng UUID 409; evidence đúng version/hash; hai thông báo; đọc hội viên và API privacy 200. Liên hệ test đã xóa mềm; phiên auth tạm đã thu hồi. Không tạo hội viên/gói tập/thanh toán thử.
+- Journal enforcement đã ghi bền vững và sao chép bản mã hóa ngoài VPS. Bằng chứng nằm trong `release-verification.json`, `restore-verification.json` và `journal-initial.tar.gz` cạnh backup. Đây là bản sao tại thời điểm deploy, chưa phải cơ chế đồng bộ offsite liên tục.
+- Còn cần chủ hệ thống chốt hạn/quyền lưu backup và đồng bộ journal liên tục, UI/quy trình nhân viên, staging landing và lịch retention trước khi bật tự purge. Không tự đặt ngày xóa backup hoặc xóa shared backup.
+
+Các mục chuẩn bị/local bên dưới được giữ làm tài liệu lịch sử; trạng thái production ở mục này là trạng thái mới nhất. Không rollback về binary bỏ qua privacy sau khi latch đã bật; nếu có sự cố dùng bản privacy tương thích hoặc maintenance/hotfix, giữ DB/journal.
+
 ## Bổ sung: bản local để tích hợp landing
 
 Theo yêu cầu tiếp theo, đã chạy preview tại `http://127.0.0.1:8100` bằng `tools/privacy/local_preview.py`; DB SQLite riêng ở `.local/privacy-preview/preview.sqlite3`, không dùng DB local cũ hoặc production. File `.local/privacy-preview/runtime.json` chứa credential/token local, được Git và Docker build context bỏ qua; không đưa nội dung vào báo cáo. Mở lại bằng `.venv\Scripts\python.exe tools/privacy/local_preview.py` từ repo. Khi cần chuẩn bị schema, dùng `--prepare` (tạo bản sao DB preview hiện có trước khi chuẩn bị).
@@ -8,7 +22,7 @@ Enforcement và retention apply đều tắt. Smoke qua HTTP thật đã đạt 
 
 Ngày chuẩn bị: 27/11/2026. Phạm vi: backend trong `D:\TOOL_VID\gym-manager-python`. Đã đọc `D:\TOOL_CT_GM\docs\privacy-release-handoff.md`, hợp đồng API, ba nguồn chính sách của landing. Không có `AGENTS.md` trong repo/thư mục cha đã kiểm tra.
 
-**Chưa deploy; không sửa repo landing; không SSH hoặc thao tác container production.** Các bài kiểm tra sử dụng dữ liệu giả trong DB local riêng. `PRIVACY_RELEASE_ENABLED` của landing không bị thay đổi. Backend mặc định giữ hợp đồng chuyển tiếp; không có chức năng gửi Zalo.
+Ở lượt chuẩn bị ban đầu chưa deploy/SSH; các test dùng dữ liệu giả trong DB local riêng. Lượt deploy VPS tiếp theo đã được chủ hệ thống yêu cầu và ghi ở mục cập nhật trên. `PRIVACY_RELEASE_ENABLED` của landing không bị thay đổi bởi agent backend; không có chức năng gửi Zalo.
 
 ## API và bằng chứng consent
 

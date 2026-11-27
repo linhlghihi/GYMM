@@ -2,7 +2,9 @@
 
 Chỉ gọi API từ backend landing, không từ trình duyệt. Repo này không sửa landing.
 
-## Bổ sung privacy (chuẩn bị, chưa deploy)
+## Privacy — đã deploy VPS ngày 27/11/2026
+
+Production `member.amfitness.vn` đã bật enforcement theo yêu cầu chủ hệ thống: payload thiếu consent trả 422. Mô tả chế độ chuyển tiếp bên dưới chỉ áp dụng nơi chưa bật latch (ví dụ preview local).
 
 Thêm trường `consent` vào payload hiện có:
 
