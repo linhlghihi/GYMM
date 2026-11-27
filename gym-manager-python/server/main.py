@@ -21,6 +21,7 @@ from .models import (
 )
 from .observability import configure_open_telemetry, metrics
 from .routes import contacts
+from .routes import privacy
 from .routes import audit, auth, checkin_speech, dah, day_passes, insights, inventory, members, operations, users
 from .dependencies import require_roles
 from .security import ensure_admin_user
@@ -142,7 +143,15 @@ async def attendance_auto_checkout_job():
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if os.getenv("GYM_PRIVACY_MAINTENANCE", "false").lower() == "true":
+        raise RuntimeError("Privacy restore/maintenance: keep app offline until journal replay is verified")
     initialize_database()
+    # Persist the enforcement latch before accepting requests, including invalid ones.
+    if os.getenv("GYM_PRIVACY_ENFORCE_CONSENT", "false").lower() == "true":
+        from .services.privacy_service import gate
+        with SessionLocal() as privacy_db:
+            gate(privacy_db)
+            privacy_db.commit()
     cleanup_task = asyncio.create_task(webhook_image_cleanup_job())
     auto_checkout_task = asyncio.create_task(attendance_auto_checkout_job())
     try:
@@ -259,6 +268,7 @@ def prometheus_metrics(request: Request):
 
 
 app.include_router(contacts.router)
+app.include_router(privacy.router)
 app.include_router(auth.router)
 app.include_router(checkin_speech.router)
 app.include_router(dah.router)

@@ -35,6 +35,13 @@ services:
         condition: service_healthy
     environment:
       GYM_LANDING_API_TOKEN: ${GYM_LANDING_API_TOKEN:-}
+      GYM_PRIVACY_ENFORCE_CONSENT: ${GYM_PRIVACY_ENFORCE_CONSENT:-false}
+      GYM_PRIVACY_HMAC_KEY: ${GYM_PRIVACY_HMAC_KEY:-}
+      GYM_PRIVACY_BACKUP_KEY: ${GYM_PRIVACY_BACKUP_KEY:-}
+      GYM_PRIVACY_BACKUP_RETENTION_DAYS: ${GYM_PRIVACY_BACKUP_RETENTION_DAYS:-}
+      GYM_PRIVACY_MAINTENANCE: ${GYM_PRIVACY_MAINTENANCE:-false}
+      GYM_PRIVACY_RETENTION_APPLY: ${GYM_PRIVACY_RETENTION_APPLY:-false}
+      GYM_PRIVACY_JOURNAL_DIR: /app/privacy-journal/events
       GYM_ENV: ${GYM_ENV:-development}
       GYM_DB_HOST: database
       GYM_DB_PORT: 3306
@@ -59,6 +66,7 @@ services:
       - "3333:8100"
     volumes:
       - uploads_data:/app/server/uploads
+      - privacy_journal:/app/privacy-journal
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/api/health/ready', timeout=3)"]
       interval: 15s
@@ -73,6 +81,8 @@ services:
       - backend
 
 volumes:
+  privacy_journal:
+    name: pulsefit_privacy_journal
   database_data:
     name: pulsefit_database_data
   uploads_data:

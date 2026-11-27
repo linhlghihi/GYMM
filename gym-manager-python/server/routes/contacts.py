@@ -8,6 +8,7 @@ from ..dependencies import require_roles
 from ..models import ContactLead, ContactSubmission, Customer
 from ..timeutils import utc_now
 from ..services import contacts_service as service
+from ..services import privacy_service as privacy
 
 router = APIRouter()
 staff = require_roles("admin", "manager", "receptionist")
@@ -41,7 +42,7 @@ def listing(q: str = "", status: str = "", source: str = "", serviceCode: str = 
             dateFrom: str = "", dateTo: str = "", page: int = Query(1, ge=1),
             pageSize: int = Query(20, ge=1, le=100),
             user=Depends(staff), db: Session = Depends(get_db)):
-    query = db.query(ContactLead)
+    query = privacy.live_query(db.query(ContactLead))
     query = query.filter(ContactLead.deleted_at.is_not(None) if trash else ContactLead.deleted_at.is_(None))
     if q:
         query = query.filter(or_(ContactLead.name.contains(q), ContactLead.phone.contains(q), ContactLead.email.contains(q)))
@@ -73,7 +74,9 @@ def listing(q: str = "", status: str = "", source: str = "", serviceCode: str = 
     items = []
     for row in rows:
         data = service.item(row)
-        submissions = db.query(ContactSubmission).filter_by(contact_id=row.id)
+        data["privacy"] = privacy.summary(db,row)
+        submissions = db.query(ContactSubmission).filter_by(contact_id=row.id).filter(
+            ContactSubmission.created_at > utc_now()-privacy.RETENTION, ContactSubmission.payload_hash != "")
         latest = submissions.order_by(ContactSubmission.id.desc()).first()
         data.update(submissionCount=submissions.count(), source=latest.source if latest else "manual",
                     service=latest.service if latest else "unspecified")
@@ -82,7 +85,7 @@ def listing(q: str = "", status: str = "", source: str = "", serviceCode: str = 
 
 @router.get("/api/contacts/summary")
 def summary(user=Depends(staff), db: Session = Depends(get_db)):
-    query = db.query(ContactLead).filter(ContactLead.deleted_at.is_(None))
+    query = privacy.live_query(db.query(ContactLead)).filter(ContactLead.deleted_at.is_(None))
     return {"newCount": query.filter(ContactLead.status == "new").count(),
             "dueCount": query.filter(ContactLead.follow_up_at <= utc_now(), ContactLead.status.in_(("new","contacting","appointment"))).count()}
 
@@ -116,7 +119,9 @@ def note(contact_id: int, payload: dict, user=Depends(staff), db: Session = Depe
 
 @router.post("/api/contacts/{contact_id}/link-member")
 def link(contact_id: int, payload: dict, user=Depends(staff), db: Session = Depends(get_db)):
+    privacy.gate(db)
     row = service.get(db, contact_id, True)
+    privacy.assert_access(db,row,processing=True)
     service.version(row, payload)
     if row.deleted_at or row.status == "spam" or row.customer_id:
         raise HTTPException(409, "Liên hệ không thể liên kết ở trạng thái hiện tại.")

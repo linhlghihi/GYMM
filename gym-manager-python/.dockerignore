@@ -29,3 +29,4 @@ tmp
 temp
 .pytest-*
 backups
+.local/

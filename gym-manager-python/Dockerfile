@@ -20,7 +20,8 @@ RUN python -m pip install --upgrade pip && python -m pip install -r requirements
 
 COPY server/ ./server/
 COPY --from=frontend-build /build/client/dist ./client/dist/
-RUN mkdir -p /app/server/uploads && chown -R pulsefit:pulsefit /app
+RUN mkdir -p /app/server/uploads /app/privacy-journal && \
+    chmod 700 /app/privacy-journal && chown -R pulsefit:pulsefit /app
 
 USER pulsefit
 EXPOSE 8100

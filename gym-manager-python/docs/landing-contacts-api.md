@@ -1,6 +1,22 @@
 # Landing → Danh sách liên hệ
 
-Chỉ gọi API từ backend landing, không từ trình duyệt. Landing chưa được sửa trong repo này.
+Chỉ gọi API từ backend landing, không từ trình duyệt. Repo này không sửa landing.
+
+## Bổ sung privacy (chuẩn bị, chưa deploy)
+
+Thêm trường `consent` vào payload hiện có:
+
+```json
+{"noticeVersion":"2026-11-27.1","consultation":true,"adultOrGuardian":true,"marketingZalo":false}
+```
+
+Chỉ nhận đúng bốn trường, boolean thật, version hiện hành; hai trường bắt buộc phải là `true`. Nếu có `consent` nhưng sai thì trả 422 ngay cả trong chuyển tiếp. Mặc định `GYM_PRIVACY_ENFORCE_CONSENT=false`: thiếu consent vẫn nhận, đánh dấu `legacy_unverified`; không cấp quyền quảng cáo. Không tự loại bỏ consent khi retry lỗi.
+
+UUID + payload đã chuẩn hóa, bao gồm consent, là khóa idempotency. Thay lựa chọn với cùng UUID trả 409; replay nội dung giống nhau không gia hạn lưu trữ. UUID đã bị purge trả 410, không được tự phát lại thông tin cũ bằng UUID mới.
+
+`marketingZalo=true` chỉ ghi nhận `pending_verification`; backend luôn trả `marketingSendAllowed=false` trong dữ liệu nội bộ. Form cùng số không gỡ trạng thái đã rút đồng ý. Landing chỉ nhận receipt, không nhận trạng thái privacy hoặc dữ liệu nội bộ của khách.
+
+Chỉ bật enforcement sau khi landing phát hành đúng phiên bản/cờ mới. Cờ bắt buộc có latch trong DB và journal để rollback cấu hình không âm thầm tắt kiểm tra. Xem `privacy-backend-handoff.md` để biết workflow, migration và thứ tự triển khai.
 
 ## Kết nối
 

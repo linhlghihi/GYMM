@@ -740,3 +740,111 @@ class ContactActivity(Base):
     action: Mapped[str] = mapped_column(String(40))
     details_json: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+# Privacy is additive: existing member, billing and contact table layouts stay intact.
+class PrivacyControl(Base):
+    __tablename__ = "privacy_control"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enforced: Mapped[bool] = mapped_column(Boolean, default=False)
+    key_fingerprint: Mapped[str | None] = mapped_column(String(64))
+
+
+class PrivacyPolicy(Base):
+    __tablename__ = "privacy_policies"
+    version: Mapped[str] = mapped_column(String(40), primary_key=True)
+    content_json: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class ContactPrivacy(Base):
+    __tablename__ = "contact_privacy"
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact_leads.id"), primary_key=True)
+    basis: Mapped[str] = mapped_column(String(30), default="legacy_unverified")
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    consultation_withdrawn: Mapped[bool] = mapped_column(Boolean, default=False)
+    marketing_withdrawn: Mapped[bool] = mapped_column(Boolean, default=False)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class ContactConsent(Base):
+    __tablename__ = "contact_consents"
+    submission_id: Mapped[int] = mapped_column(ForeignKey("contact_submissions.id"), primary_key=True)
+    policy_version: Mapped[str] = mapped_column(ForeignKey("privacy_policies.version"))
+    policy_hash: Mapped[str] = mapped_column(String(64))
+    consultation: Mapped[bool] = mapped_column(Boolean)
+    adult_or_guardian: Mapped[bool] = mapped_column(Boolean)
+    marketing_zalo: Mapped[bool] = mapped_column(Boolean)
+    marketing_state: Mapped[str] = mapped_column(String(30))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class PrivacyIdentity(Base):
+    __tablename__ = "privacy_identities"
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact_leads.id"), primary_key=True)
+    phone_hmac: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class PrivacySuppression(Base):
+    __tablename__ = "privacy_suppressions"
+    phone_hmac: Mapped[str] = mapped_column(String(64), primary_key=True)
+    consultation: Mapped[bool] = mapped_column(Boolean, default=False)
+    marketing: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class PrivacyRequest(Base):
+    __tablename__ = "privacy_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact_leads.id"), index=True)
+    request_key: Mapped[str] = mapped_column(String(36), unique=True)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(20))
+    purpose: Mapped[str] = mapped_column(String(20))
+    channel: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(30), default="received", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    assigned_to: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    verification_method: Mapped[str | None] = mapped_column(String(30))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime)
+    details_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
+    response_due_at: Mapped[datetime] = mapped_column(DateTime)
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class PrivacyHold(Base):
+    __tablename__ = "privacy_holds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact_leads.id"), index=True)
+    reason_code: Mapped[str] = mapped_column(String(40))
+    # Internal case reference, never a document/identity scan.
+    reference: Mapped[str] = mapped_column(String(120))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class PrivacyAudit(Base):
+    __tablename__ = "privacy_audits"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(Integer, index=True)
+    request_id: Mapped[int | None] = mapped_column(Integer)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class PrivacyErasure(Base):
+    __tablename__ = "privacy_erasures"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # Minimal IDs, cutoff and pseudonymous suppression; never raw form content.
+    event_json: Mapped[str] = mapped_column(LONG_TEXT)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

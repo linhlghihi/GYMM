@@ -14,6 +14,7 @@ venv/
 env/
 
 # Local app data
+.local/
 *.sqlite
 *.sqlite3
 *.db

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily AM FITNESS contact retention review
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Ho_Chi_Minh
+Persistent=true
+RandomizedDelaySec=300
+Unit=pulsefit-privacy-retention.service
+
+[Install]
+WantedBy=timers.target

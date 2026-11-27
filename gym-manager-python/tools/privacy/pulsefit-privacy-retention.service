@@ -1,0 +1,10 @@
+[Unit]
+Description=AM FITNESS contact privacy retention (dry-run by default)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/vmadmin/GYMM/gym-manager-python
+ExecStart=/usr/bin/docker compose exec -T app python -m server.privacy_daily
+# No secret in this unit. Runtime configuration comes from the app container.

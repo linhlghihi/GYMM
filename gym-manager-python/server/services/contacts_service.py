@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timezone
 from uuid import UUID
@@ -8,6 +9,7 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, OperationalError
 from ..models import ContactLead, ContactSubmission, ContactActivity, Customer, Person, User
 from ..timeutils import utc_now, utc_iso
+from . import privacy_service as privacy
 
 ROLES = {"admin", "manager", "receptionist"}
 STATUSES = {"new", "contacting", "appointment", "done", "uninterested", "spam", "converted"}
@@ -23,9 +25,9 @@ def phone(value):
 
 def clean(data, manual=False):
     allowed = {"requestId", "name", "phone", "email", "message", "source", "service"}
-    if set(data) - allowed:
+    if not isinstance(data, dict) or set(data) - (allowed | {"consent"}):
         raise HTTPException(422, "Có trường không được hỗ trợ.")
-    if any(value is not None and not isinstance(value, str) for value in data.values()):
+    if any(value is not None and not isinstance(value, str) for key,value in data.items() if key != "consent"):
         raise HTTPException(422, "Các trường biểu mẫu phải là chuỗi.")
     result = {k: str(data.get(k) or "").strip() for k in allowed}
     try:
@@ -41,6 +43,10 @@ def clean(data, manual=False):
     sources = {"trial_popup", "contact_form"} | ({"manual"} if manual else set())
     if result["source"] not in sources or result["service"] not in SERVICES:
         raise HTTPException(422, "Nguồn hoặc dịch vụ không hợp lệ.")
+    if "consent" in data:
+        if manual:
+            raise HTTPException(422, "Không được ghi nhận checkbox landing thay cho khách qua form nội bộ.")
+        result["consent"] = privacy.validate_consent(data["consent"])
     return result
 
 def activity(db, lead, actor, action, details):
@@ -53,18 +59,26 @@ def receive(db, data, actor=None):
     digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     for attempt in range(5):
         try:
-            previous = db.query(ContactSubmission).filter_by(request_key=key).first()
+            control = privacy.gate(db)
+            if not actor and control.enforced and "consent" not in data:
+                raise HTTPException(422, "Cần tải lại form và xác nhận chính sách hiện hành.")
+            if "consent" in data:
+                privacy.phone_hash(data["phone"])
+            previous = db.query(ContactSubmission).filter_by(request_key=key).populate_existing().with_for_update().first()
             if previous:
+                if not previous.payload_hash:
+                    raise HTTPException(410, "Yêu cầu này đã hết hạn hoặc bị xóa; không phát lại dữ liệu.")
                 if previous.payload_hash != digest:
                     raise HTTPException(409, "requestId đã được dùng với nội dung khác.")
                 return {"ok": True, "receiptId": previous.id, "duplicate": True}
-            lead = db.query(ContactLead).filter_by(phone=data["phone"]).with_for_update().first()
+            lead = db.query(ContactLead).filter_by(phone=data["phone"]).populate_existing().with_for_update().first()
             if lead is None:
                 lead = ContactLead(name=data["name"], phone=data["phone"], email=data["email"] or None)
                 db.add(lead)
                 db.flush()
             else:
-                if lead.status in {"done", "uninterested", "converted"} and not lead.deleted_at:
+                privacy_state = privacy.is_suppressed(db, lead, data["phone"])
+                if lead.status in {"done", "uninterested", "converted"} and not lead.deleted_at and not privacy_state.consultation_withdrawn:
                     lead.status = "new"
                 lead.version += 1
                 lead.received_at = utc_now()
@@ -72,6 +86,10 @@ def receive(db, data, actor=None):
                 source=data["source"], service=data["service"], payload_json=json.dumps(data, ensure_ascii=False))
             db.add(submission)
             db.flush()
+            privacy_state = privacy.record_submission(db, lead, submission, data)
+            if privacy_state.consultation_withdrawn:
+                lead.status = "done"
+                lead.follow_up_at = None
             activity(db, lead, actor, "submission", {"submissionId": submission.id, "source": data["source"]})
             db.commit()
             return {"ok": True, "receiptId": submission.id, "duplicate": False}
@@ -93,21 +111,28 @@ def item(row):
 
 def get(db, contact_id, lock=False):
     q = db.query(ContactLead).filter_by(id=contact_id)
-    row = (q.with_for_update() if lock else q).first()
+    row = (q.populate_existing().with_for_update() if lock else q).first()
     if not row:
         raise HTTPException(404, "Không tìm thấy liên hệ.")
+    if lock:
+        privacy.state(db,row)
+    privacy.assert_access(db, row)
     return row
 
 def detail(db, contact_id):
     row = get(db, contact_id)
     result = item(row)
+    result["privacy"] = privacy.summary(db, row)
     result["conversionKey"] = row.conversion_key
-    result["submissions"] = [{"id": s.id, **json.loads(s.payload_json), "createdAt": utc_iso(s.created_at)}
-        for s in db.query(ContactSubmission).filter_by(contact_id=row.id).order_by(ContactSubmission.id.desc())]
+    result["submissions"] = [{"id": s.id, **json.loads(s.payload_json), "createdAt": utc_iso(s.created_at),
+                              "consentEvidence":privacy.evidence(db,s)}
+        for s in db.query(ContactSubmission).filter_by(contact_id=row.id).filter(
+            ContactSubmission.created_at > utc_now()-privacy.RETENTION,
+            ContactSubmission.payload_hash != "").order_by(ContactSubmission.id.desc())]
     result["activities"] = [{"id": a.id, "action": a.action, "details": json.loads(a.details_json),
         "actor": user.display_name if user else "Landing", "createdAt": utc_iso(a.created_at)}
         for a, user in db.query(ContactActivity, User).outerjoin(User, User.id == ContactActivity.actor_id)
-        .filter(ContactActivity.contact_id == row.id).order_by(ContactActivity.id.desc())]
+        .filter(ContactActivity.contact_id == row.id, ContactActivity.created_at > utc_now()-privacy.RETENTION).order_by(ContactActivity.id.desc())]
     return result
 
 def version(row, payload):
@@ -115,6 +140,7 @@ def version(row, payload):
         raise HTTPException(409, "Liên hệ đã thay đổi. Tải lại trước khi lưu.")
 
 def update(db, contact_id, payload, actor, action="update"):
+    privacy.gate(db)
     row = get(db, contact_id, True)
     version(row, payload)
     before = item(row)
@@ -128,6 +154,7 @@ def update(db, contact_id, payload, actor, action="update"):
             raise HTTPException(422, "Ghi chú cần có nội dung, tối đa 4000 ký tự.")
         activity(db, row, actor, "note", {"note": note})
     else:
+        privacy.assert_access(db, row, processing=True)
         if row.deleted_at:
             raise HTTPException(409, "Hãy khôi phục liên hệ trước khi sửa.")
         for key in ("name", "phone", "email"):
@@ -135,6 +162,9 @@ def update(db, contact_id, payload, actor, action="update"):
                 value = str(payload[key] or "").strip()
                 if key == "phone":
                     value = phone(value)
+                    if os.getenv("GYM_PRIVACY_HMAC_KEY"):
+                        privacy.remember_phone(db, row, row.phone)
+                        privacy.is_suppressed(db, row, value)
                     if db.query(ContactLead.id).filter(ContactLead.phone == value, ContactLead.id != row.id).first():
                         raise HTTPException(409, "Số này đã thuộc liên hệ khác.")
                 if key == "name" and not 1 <= len(value) <= 100:
@@ -158,6 +188,9 @@ def update(db, contact_id, payload, actor, action="update"):
             except (ValueError, TypeError):
                 raise HTTPException(422, "Lịch hẹn phải có múi giờ.")
     row.version += 1
+    if privacy.summary(db,row)["consultationWithdrawn"]:
+        row.status="done"
+        row.follow_up_at=None
     if action != "note":
         activity(db, row, actor, action, {"before": before, "after": item(row)})
     try:
@@ -182,6 +215,7 @@ def matches(db, value):
     return result
 
 def prepare_conversion(db, payload):
+    privacy.gate(db)
     if payload.get("contactConversionKey"):
         try:
             UUID(str(payload["contactConversionKey"]))
@@ -190,6 +224,7 @@ def prepare_conversion(db, payload):
     if len(str(payload.get("duplicatePhoneReason") or "")) > 1000:
         raise HTTPException(422, "Lý do tối đa 1000 ký tự.")
     row = get(db, int(payload["sourceContactId"]), True)
+    privacy.assert_access(db, row, processing=True)
     if row.customer_id and payload.get("contactConversionKey") and row.conversion_key == payload["contactConversionKey"] and row.conversion_hash == hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest():
         return row
     if row.customer_id:
@@ -200,6 +235,8 @@ def prepare_conversion(db, payload):
     submission = db.query(ContactSubmission).filter_by(id=payload.get("sourceSubmissionId"), contact_id=row.id).first()
     if not submission:
         raise HTTPException(422, "Bản đăng ký gốc không hợp lệ.")
+    if not submission.payload_hash or submission.created_at <= utc_now()-privacy.RETENTION:
+        raise HTTPException(410, "Bản đăng ký gốc đã hết hạn.")
     original_phone = phone(json.loads(submission.payload_json)["phone"])
     final_phone = phone(payload.get("phone"))
     if original_phone != final_phone and payload.get("confirmedPhone") != final_phone:
@@ -222,13 +259,17 @@ def notification_items(db, user_id):
     user = db.get(User, user_id) if user_id else None
     if not user or user.role not in ROLES:
         return []
-    rows = db.query(ContactSubmission, ContactLead).join(ContactLead, ContactLead.id == ContactSubmission.contact_id).filter(
-        ContactLead.deleted_at.is_(None), ContactLead.status != "spam").order_by(ContactSubmission.id.desc()).all()
+    rows = privacy.live_query(db.query(ContactSubmission, ContactLead).join(ContactLead, ContactLead.id == ContactSubmission.contact_id)).filter(
+        ContactLead.deleted_at.is_(None), ContactLead.status != "spam", ContactSubmission.payload_hash != "",
+        ContactSubmission.created_at > utc_now()-privacy.RETENTION).order_by(ContactSubmission.id.desc()).all()
+    rows = [(s,r) for s,r in rows if privacy.summary(db,r)["consultationAllowed"]]
     result = [{"id": f"contact-submission-{s.id}", "type":"contact_submission", "severity":"info",
         "contactId": r.id, "memberName": r.name, "title":"Đăng ký tư vấn mới", "description":s.service,
         "sortDate":utc_iso(s.created_at), "sortRank":-s.id} for s,r in rows]
-    for r in db.query(ContactLead).filter(ContactLead.deleted_at.is_(None), ContactLead.follow_up_at <= utc_now(),
+    for r in privacy.live_query(db.query(ContactLead)).filter(ContactLead.deleted_at.is_(None), ContactLead.follow_up_at <= utc_now(),
                                          ContactLead.status.in_(("new","contacting","appointment"))):
+        if not privacy.summary(db,r)["consultationAllowed"]:
+            continue
         result.insert(0, {"id":f"contact-followup-{r.id}-{r.follow_up_at.isoformat()}", "type":"contact_followup",
             "severity":"warning","contactId":r.id,"memberName":r.name,"title":"Đến hạn liên hệ",
             "description":utc_iso(r.follow_up_at),"sortDate":utc_iso(r.follow_up_at),"sortRank":0})
