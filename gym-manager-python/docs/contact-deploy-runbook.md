@@ -42,3 +42,16 @@ If failure: restore the saved application image and prior app config, keeping th
 - Do not interpret these checks as production deployment. The maintenance-window cutover is a separate final gate.
 
 The landing repo is not modified by this change. Its owner must implement the two form submissions using landing-contacts-api.md and then validate live end-to-end flows.
+# Kết quả triển khai 27/11/2026
+
+- Bản ứng dụng: `1fbcaf5`, đã chạy healthy trên `https://member.amfitness.vn`.
+- Backup cuối trước migration: `/home/vmadmin/GYMM/backups/contacts-release-1fbcaf5`; bản sao ngoài VPS: `D:\TOOL_VID\.tmp\contacts-release-1fbcaf5`.
+- `database-final.sql.gz`: SHA256 `5c816be9d924f30aa8ac5c08ee70462e7d79a9176e36ec4296518f85b07c0c2b`.
+- `uploads-final.tar.gz`: SHA256 `8b73fac525b293e7e927905ae09975a0110aaa5f43a45d18e21692c473335158`.
+- Dừng riêng app khi lấy backup cuối; đối chiếu số dòng và hash toàn bộ dữ liệu 37 bảng cũ trước/sau migration đều khớp. Thêm ba bảng liên hệ.
+- Bổ sung `https://member.amfitness.vn` vào `GYM_ALLOWED_ORIGINS`, giữ các origin cũ.
+- Smoke production: hai nguồn form trả 201, retry trả 200 và cùng receipt; cùng số tạo một liên hệ/hai submissions/hai thông báo; đọc hội viên thành công. Hồ sơ `[TEST DEPLOY 1fbcaf5]` đã xóa mềm. Phiên kiểm thử tạm đã thu hồi.
+- Database, landing và bốn container Kingston giữ nguyên ID và thời điểm khởi động. Bằng chứng: `release-verification.json` trong thư mục backup.
+- Image cũ giữ ở `pulsefit-app:before-contacts-1fbcaf5`. Khi rollback ứng dụng, giữ DB hiện tại; không restore đè dữ liệu phát sinh.
+- Landing chưa nối form; bàn giao theo `landing-agent-handoff.md` và `landing-contacts-api.md`.
+
