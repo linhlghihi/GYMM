@@ -703,3 +703,40 @@ class DahLocalSyncDay(Base):
     fail_count: Mapped[int] = mapped_column(Integer, default=0, index=True)
     pending_batch_id: Mapped[str | None] = mapped_column(String(64), index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+class ContactLead(Base):
+    __tablename__ = "contact_leads"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    phone: Mapped[str] = mapped_column(String(20), unique=True)
+    email: Mapped[str | None] = mapped_column(String(254))
+    status: Mapped[str] = mapped_column(String(30), default="new", index=True)
+    sales_employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"))
+    follow_up_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    conversion_key: Mapped[str | None] = mapped_column(String(64))
+    conversion_hash: Mapped[str | None] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
+
+class ContactSubmission(Base):
+    __tablename__ = "contact_submissions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact_leads.id"), index=True)
+    request_key: Mapped[str] = mapped_column(String(80), unique=True)
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(30), index=True)
+    service: Mapped[str] = mapped_column(String(30), index=True)
+    payload_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
+
+class ContactActivity(Base):
+    __tablename__ = "contact_activities"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact_leads.id"), index=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(40))
+    details_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

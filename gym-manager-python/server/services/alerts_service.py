@@ -122,7 +122,8 @@ def _active_alerts_uncached(db: Session, expiring_days: int = 14, pt_sessions: i
 
 
 def alerts(db: Session, user_id: int | None = None, expiring_days: int = 14, pt_sessions: int = 3, limit: int = 30, include_financial: bool = True):
-    items = _active_alerts(db, expiring_days, pt_sessions, include_financial)
+    from .contacts_service import notification_items
+    items = notification_items(db, user_id) + _active_alerts(db, expiring_days, pt_sessions, include_financial)
     reads = {}
     if user_id is not None and items:
         keys = [item["id"] for item in items]
@@ -150,13 +151,14 @@ def alerts(db: Session, user_id: int | None = None, expiring_days: int = 14, pt_
         counts["overdueDebt"] = sum(item["type"] == "overdue_debt" for item in items)
     return {
         "counts": counts,
-        "items": unread_items[:limit] + read_items[:limit],
+        "items": [r for r in unread_items if r.get("contactId")][:limit] + [r for r in unread_items if not r.get("contactId")][:limit] + [r for r in read_items if r.get("contactId")][:limit] + [r for r in read_items if not r.get("contactId")][:limit],
         "generatedAt": vietnam_today().isoformat(),
     }
 
 
 def mark_read(db: Session, user_id: int, alert_key: str, include_financial: bool = True):
-    active_keys = {item["id"] for item in _active_alerts(db, include_financial=include_financial)}
+    from .contacts_service import notification_items
+    active_keys = {item["id"] for item in notification_items(db, user_id) + _active_alerts(db, include_financial=include_financial)}
     if alert_key not in active_keys:
         return False
     existing = db.query(AlertRead).filter(
@@ -170,7 +172,8 @@ def mark_read(db: Session, user_id: int, alert_key: str, include_financial: bool
 
 
 def mark_all_read(db: Session, user_id: int, include_financial: bool = True):
-    active_keys = {item["id"] for item in _active_alerts(db, include_financial=include_financial)}
+    from .contacts_service import notification_items
+    active_keys = {item["id"] for item in notification_items(db, user_id) + _active_alerts(db, include_financial=include_financial)}
     existing_keys = {
         key for (key,) in db.query(AlertRead.alert_key).filter(
             AlertRead.user_id == user_id,

@@ -23,3 +23,9 @@ test-results
 tests
 debug-ui.js
 *.log
+
+.tmp
+tmp
+temp
+.pytest-*
+backups

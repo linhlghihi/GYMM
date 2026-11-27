@@ -20,6 +20,7 @@ from .models import (
     AuthSession, Device, Payment, PaymentReceipt, PtEnrollment, PtEnrollmentCoach, User,
 )
 from .observability import configure_open_telemetry, metrics
+from .routes import contacts
 from .routes import audit, auth, checkin_speech, dah, day_passes, insights, inventory, members, operations, users
 from .dependencies import require_roles
 from .security import ensure_admin_user
@@ -257,6 +258,7 @@ def prometheus_metrics(request: Request):
     return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
 
+app.include_router(contacts.router)
 app.include_router(auth.router)
 app.include_router(checkin_speech.router)
 app.include_router(dah.router)

@@ -47,6 +47,7 @@ const groups = [
   {
     label: "Quản lý",
     items: [
+      { to: "/contacts", label: "Danh sách liên hệ", icon: Users, roles: ["admin","manager","receptionist"] },
       { to: "/members", label: "Hội viên", icon: Users },
       { to: "/memberships", label: "Đăng ký gói", icon: CreditCard, roles: ["admin", "manager", "receptionist"] },
       {
@@ -159,6 +160,12 @@ function AutoSyncControl({ role }) {
   );
 }
 
+function ContactCount() {
+  const q=useQuery({queryKey:['contact-summary'],queryFn:()=>api('/api/contacts/summary'),refetchInterval:30000});
+  const n=q.data?.newCount||0;
+  return n ? <b className='nav-count-badge'>{n>99?'99+':n}</b> : null;
+}
+
 function Sidebar({ open, close, role, processingTotal = 0 }) {
   return (
     <>
@@ -202,6 +209,7 @@ function Sidebar({ open, close, role, processingTotal = 0 }) {
                   >
                     <Icon size={17} />
                     <span>{label}</span>
+                    {to === '/contacts' && <ContactCount />}
                     {to === "/member-processing" && processingTotal > 0 && (
                       <b className="nav-count-badge">{processingTotal > 99 ? "99+" : processingTotal}</b>
                     )}

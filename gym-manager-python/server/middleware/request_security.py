@@ -131,7 +131,9 @@ class RequestSecurityMiddleware:
         client_ip = request_client_ip(request)
         scope.setdefault("state", {})["client_ip"] = client_ip
 
-        if path == "/api/auth/login":
+        if path == "/api/integrations/landing/contacts":
+            allowed, retry_after = rate_limiter.check(f"landing:{client_ip}", 60, 60)
+        elif path == "/api/auth/login":
             allowed, retry_after = rate_limiter.check(
                 f"login:{client_ip}", settings.login_rate_limit, settings.login_rate_window_seconds,
             )
@@ -148,7 +150,7 @@ class RequestSecurityMiddleware:
             await response(scope, receive, send)
             return
 
-        token_authenticated_path = any(path.startswith(prefix) for prefix in TOKEN_AUTH_PATH_PREFIXES)
+        token_authenticated_path = (path == "/api/integrations/landing/contacts" and request.method == "POST") or any(path.startswith(prefix) for prefix in TOKEN_AUTH_PATH_PREFIXES)
         if request.method not in SAFE_METHODS and not token_authenticated_path:
             origin = _source_origin(request)
             if not origin or origin not in settings.allowed_origins:

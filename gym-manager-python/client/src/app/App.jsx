@@ -4,6 +4,7 @@ import { useAuth } from "./AuthContext";
 import { AppLayout } from "../components/layout/AppLayout";
 import { LoginPage } from "../pages/LoginPage";
 
+const ContactsPage = lazy(() => import("../features/contacts/ContactsPage").then(m => ({default:m.ContactsPage})));
 const DashboardPage = lazy(() =>
   import("../features/dashboard/DashboardPage").then((module) => ({
     default: module.DashboardPage,
@@ -113,6 +114,7 @@ export function App() {
         <Route element={<AppLayout />}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="contacts" element={allowed(["admin","manager","receptionist"], <ContactsPage />)} />
           <Route path="members" element={<MembersPage />} />
           <Route path="members/:memberId" element={<MemberDetailPage />} />
           <Route path="memberships" element={allowed(["admin", "manager", "receptionist"], <MembershipsPage />)} />

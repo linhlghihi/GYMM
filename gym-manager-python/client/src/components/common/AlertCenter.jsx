@@ -20,7 +20,7 @@ export function AlertCenter() {
   const query = useQuery({
     queryKey: ["alerts"],
     queryFn: () => api("/api/alerts?limit=30"),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
     staleTime: 30_000,
   });
   const markRead = useMutation({
@@ -43,7 +43,7 @@ export function AlertCenter() {
   const openAlert = async (item) => {
     if (!item.isRead) await markRead.mutateAsync(item.id);
     setOpen(false);
-    navigate(`/members/${item.memberId}`);
+    navigate(item.contactId ? `/contacts?contact=${item.contactId}` : `/members/${item.memberId}`);
   };
   return (
     <div className="alert-center" ref={root}>
@@ -81,7 +81,7 @@ export function AlertCenter() {
                   <div key={item.id} className={`alert-item alert-${item.severity} ${item.isRead ? "is-read" : ""}`}>
                     <button className="alert-item-main" onClick={() => openAlert(item)}>
                       <Icon size={16} />
-                      <span><strong>{item.memberName} · {item.title}</strong><small>{item.description}</small></span>
+                      <span>{item.contactId && <small>Liên hệ tư vấn</small>}<strong>{item.memberName} · {item.title}</strong><small>{item.description}</small></span>
                     </button>
                     {!item.isRead && <button className="alert-read-button" onClick={() => markRead.mutate(item.id)} disabled={markRead.isPending} title="Đánh dấu đã đọc" aria-label={`Đánh dấu thông báo của ${item.memberName} đã đọc`}><Check size={14} /></button>}
                     {item.isRead && <span className="alert-read-state"><Check size={12} /> Đã đọc</span>}

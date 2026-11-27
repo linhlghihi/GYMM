@@ -251,6 +251,10 @@ export function MembersPage() {
   const memberId = params.get("member");
   const action = params.get("action");
   const createRequested = params.get("create") === "1";
+  const contactId = params.get("contactId") || "";
+  const contactDraft = useQuery({queryKey:["contact-draft",contactId],queryFn:()=>api("/api/contacts/"+contactId),enabled:Boolean(contactId)&&canOperate,retry:false});
+  const [loadedContactId,setLoadedContactId] = useState("");
+  useEffect(()=>{const r=contactDraft.data;if(!r||loadedContactId===String(r.id))return;setLoadedContactId(String(r.id));setCreateOpen(true);setForm({...createInitialForm(),name:r.name,phone:r.phone,email:r.email,salesEmployeeId:r.salesEmployeeId||"",source:"AM FITNESS landing",notes:r.submissions[0]?.message||"",sourceContactId:r.id,contactConversionKey:crypto.randomUUID(),sourceSubmissionId:r.submissions[0]?.id,contactVersion:r.version});},[contactDraft.data,loadedContactId]);
   const dayPassId = params.get("dayPassId") || "";
   const conversionPolicy = params.get("conversionPolicy") || "refunded";
   const [loadedDayPassId, setLoadedDayPassId] = useState("");
@@ -303,15 +307,41 @@ export function MembersPage() {
     [options.data?.plans],
   );
   const create = useMutation({
-    mutationFn: (payload) =>
-      api("/api/members", { method: "POST", body: payload }),
+    mutationFn: async (payload) => {
+      if (payload.sourceContactId) {
+        const current = await api("/api/contacts/"+payload.sourceContactId);
+        if (current.customerId && current.conversionKey === payload.contactConversionKey) return api("/api/members/"+current.customerId);
+        const sourcePhone = normalizePhone(contactDraft.data?.submissions.find(s=>s.id===payload.sourceSubmissionId)?.phone||"");
+        if (sourcePhone !== payload.phone) {
+          if (!window.confirm("Số điện thoại khác so với đăng ký: "+sourcePhone+" → "+payload.phone+". Xác nhận sử dụng số mới?")) throw new Error("Đã hủy, chưa tạo hội viên.");
+          payload.confirmedPhone = payload.phone;
+        }
+        const matches = await api("/api/contacts/member-candidates?phone="+encodeURIComponent(payload.phone));
+        if (matches.items.length) {
+          const choice = window.prompt("Số điện thoại đã có hội viên:\n"+matches.items.map(m=>m.id+": "+m.name+" ("+m.code+")").join("\n")+"\nNhập ID để liên kết hồ sơ cũ, hoặc nhập MỚI để tạo riêng:");
+          if (choice?.trim().toUpperCase() !== "MỚI") {
+            const match = matches.items.find(m=>String(m.id)===choice?.trim());
+            if (!match) throw new Error("Đã hủy, chưa tạo hội viên.");
+            await api("/api/contacts/"+payload.sourceContactId+"/link-member",{method:"POST",body:{version:payload.contactVersion,customerId:match.id,phone:payload.phone}});
+            return api("/api/members/"+match.id);
+          }
+          const reason = window.prompt("Lý do tạo hồ sơ riêng cùng số điện thoại:");
+          if (!reason?.trim()) throw new Error("Cần nhập lý do tạo riêng.");
+          payload.confirmedDuplicatePhone = payload.phone;
+          payload.duplicatePhoneReason = reason.trim();
+        }
+      }
+      return api("/api/members", { method: "POST", body: payload });
+    },
     onSuccess: (member) => {
       client.invalidateQueries({ queryKey: ["members"] });
       client.invalidateQueries({ queryKey: ["training"] });
       client.invalidateQueries({ queryKey: ["dashboard"] });
       setCreateOpen(false);
       setForm(createInitialForm());
-      updateParams({ member: member.id });
+      updateParams({ member: member.id, contactId: "", create: "" });
+      client.invalidateQueries({ queryKey: ["contacts"] });
+      client.invalidateQueries({ queryKey: ["alerts"] });
       notify.success({
         title: `Đã tạo hội viên ${member.name}.`,
         action: {
@@ -755,7 +785,8 @@ export function MembersPage() {
     setCreateOpen(false);
     setForm(createInitialForm());
     setError("");
-    updateParams({ dayPassId: "", conversionPolicy: "" }, { replace: true });
+    setLoadedContactId("");
+    updateParams({ dayPassId: "", conversionPolicy: "", contactId: "" }, { replace: true });
   };
   const updateMembershipDraft = (changes) =>
     setForm((current) => ({
@@ -1275,6 +1306,7 @@ export function MembersPage() {
           onSubmit={(event) => {
             event.preventDefault();
             setError("");
+            if (contactId && !form.sourceContactId) { setError("Đang tải liên hệ. Vui lòng thử lại sau."); return; }
             if (!form.name.trim()) {
               setError("Họ tên không được để trống.");
               return;

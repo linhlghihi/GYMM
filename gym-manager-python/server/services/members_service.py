@@ -755,6 +755,14 @@ def get_member(db: Session, member_id: int, include_audit: bool = False):
 
 
 def create_member(db: Session, payload: dict, actor: User | None = None):
+    contact = None
+    if payload.get("sourceContactId"):
+        from .contacts_service import prepare_conversion
+        contact = prepare_conversion(db, payload)
+        if contact.customer_id:
+            return get_member(db, contact.customer_id)
+        if len(str(payload.get("email") or "")) > 120:
+            raise HTTPException(422, "Email hội viên tối đa 120 ký tự. Vui lòng chỉnh email trước khi tạo.")
     name = str(payload.get("name", "")).strip()
     phone = str(payload.get("phone", "")).strip()
     if not name or not phone:
@@ -907,6 +915,9 @@ def create_member(db: Session, payload: dict, actor: User | None = None):
             actor,
             conversion_policy,
         )
+    if contact is not None:
+        from .contacts_service import finish_conversion
+        finish_conversion(db, contact, member, payload, actor)
     db.commit()
     if dah_event_id:
         dah_service.assign_identity_to_customer(db, member.id, dah_event_id)
