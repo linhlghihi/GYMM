@@ -7,3 +7,9 @@ get-customer.js
 __pycache__/
 extension/build/
 extension/*.spec
+
+# Private database exports must stay outside Git (keep SQL utility scripts).
+**/pulsefit_gym*.sql
+**/pulsefit_gym*.sql.gz
+**/database-backup*.sql
+**/database-backup*.sql.gz
